@@ -117,8 +117,15 @@ export default function App() {
       if (cancelled) return;
       setWsStatus(attempt === 0 ? 'connecting' : 'reconnecting');
 
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${proto}//${window.location.host}/ws?matchId=${MATCH_ID}&since=${lastSeqRef.current}`;
+      const apiUrl = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+      let wsBase: string;
+      if (apiUrl) {
+        wsBase = apiUrl.replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://');
+      } else {
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        wsBase = `${proto}//${window.location.host}`;
+      }
+      const wsUrl = `${wsBase}/ws?matchId=${MATCH_ID}&since=${lastSeqRef.current}`;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 

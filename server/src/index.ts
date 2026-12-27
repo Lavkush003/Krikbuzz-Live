@@ -20,10 +20,50 @@ const wrap =
   };
 
 const app = express();
-app.use(cors());
+
+// Allowed origins for CORS (Vercel production frontend + local development)
+const isProd = process.env.NODE_ENV === 'production';
+const configuredOrigins = (process.env.CLIENT_URL || '')
+  .split(',')
+  .map((s) => s.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+const defaultProdOrigins = ['https://krikbuzz-live-ruby-sigma.vercel.app'];
+const devOrigins = ['http://localhost:5173', 'http://localhost:3000', 'http://127.0.0.1:5173'];
+
+const allowedOrigins = new Set<string>([
+  ...configuredOrigins,
+  ...(configuredOrigins.length === 0 ? defaultProdOrigins : []),
+  ...(!isProd ? devOrigins : []),
+]);
+
+const corsOptions: cors.CorsOptions = {
+  origin(origin, callback) {
+    // Allow non-browser clients (curl, server-to-server, Render health checks) with no Origin header
+    if (!origin) {
+      callback(null, true);
+      return;
+    }
+    const normalized = origin.replace(/\/+$/, '');
+    if (allowedOrigins.has(normalized)) {
+      callback(null, true);
+      return;
+    }
+    callback(new Error(`CORS blocked for origin: ${origin}`));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+};
+
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 app.use(express.json());
 
-// Health check
+// Health checks (Render & API contract)
+app.get('/health', (_req, res) => {
+  res.json({ status: 'ok' });
+});
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok' });
 });
@@ -197,14 +237,15 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   res.status(500).json({ error: 'Internal server error' });
 });
 
-const PORT = Number(process.env.PORT || 3001);
+const PORT = Number(process.env.PORT || 5000);
+const HOST = '0.0.0.0';
 const server = http.createServer(app);
 wsHub.attach(server);
 
 async function bootstrap(): Promise<void> {
   await initDb();
-  server.listen(PORT, () => {
-    console.log(`Krikbuzz Live server connected to MongoDB and listening on http://localhost:${PORT}`);
+  server.listen(PORT, HOST, () => {
+    console.log(`Krikbuzz Live server connected to MongoDB and listening on http://${HOST}:${PORT}`);
     void startDemoSimulator(2500);
   });
 }
