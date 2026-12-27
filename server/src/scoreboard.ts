@@ -1,110 +1,16 @@
-import { db } from './db.js';
-import { Ball, ExtraType, InningsScore, Match, Scoreboard, WicketType } from './types.js';
+import { ballsCol, matchesCol } from './db.js';
+import { Ball, InningsScore, Match, Scoreboard } from './types.js';
 
-interface MatchRow {
-  id: string;
-  title: string;
-  team_a: string;
-  team_b: string;
-  team_a_short: string;
-  team_b_short: string;
-  venue: string;
-  format: string;
-  max_overs: number;
-  status: 'upcoming' | 'live' | 'completed';
-  current_innings: 1 | 2;
-  batting_team: string;
-  bowling_team: string;
-  target: number | null;
-  result_text: string | null;
-  loop_num: number;
-  next_seq: number;
-  updated_at: number;
+export async function getMatchById(matchId: string): Promise<Match | null> {
+  const doc = await matchesCol.findOne({ id: matchId }, { projection: { _id: 0 } });
+  return doc ?? null;
 }
 
-interface BallRow {
-  id: number;
-  match_id: string;
-  loop_num: number;
-  seq: number;
-  innings: 1 | 2;
-  over_num: number;
-  ball_in_over: number;
-  ball_display: string;
-  batter: string;
-  non_striker: string;
-  bowler: string;
-  runs_batter: number;
-  runs_extras: number;
-  runs_total: number;
-  extra_type: ExtraType;
-  is_legal: number;
-  is_wicket: number;
-  wicket_type: WicketType;
-  dismissed_batter: string | null;
-  commentary: string | null;
-  created_at: number;
-}
-
-export function mapMatchRow(row: MatchRow): Match {
-  return {
-    id: row.id,
-    title: row.title,
-    teamA: row.team_a,
-    teamB: row.team_b,
-    teamAShort: row.team_a_short,
-    teamBShort: row.team_b_short,
-    venue: row.venue,
-    format: row.format,
-    maxOvers: row.max_overs,
-    status: row.status,
-    currentInnings: row.current_innings,
-    battingTeam: row.batting_team,
-    bowlingTeam: row.bowling_team,
-    target: row.target,
-    resultText: row.result_text,
-    loopNum: row.loop_num,
-    nextSeq: row.next_seq,
-    updatedAt: row.updated_at,
-  };
-}
-
-export function mapBallRow(row: BallRow): Ball {
-  return {
-    id: row.id,
-    matchId: row.match_id,
-    loopNum: row.loop_num,
-    seq: row.seq,
-    innings: row.innings,
-    over: row.over_num,
-    ballInOver: row.ball_in_over,
-    ballDisplay: row.ball_display,
-    batter: row.batter,
-    nonStriker: row.non_striker,
-    bowler: row.bowler,
-    runsBatter: row.runs_batter,
-    runsExtras: row.runs_extras,
-    runsTotal: row.runs_total,
-    extraType: row.extra_type,
-    isLegal: row.is_legal === 1,
-    isWicket: row.is_wicket === 1,
-    wicketType: row.wicket_type,
-    dismissedBatter: row.dismissed_batter,
-    commentary: row.commentary,
-    createdAt: row.created_at,
-  };
-}
-
-export function getMatchById(matchId: string): Match | null {
-  const row = db.prepare('SELECT * FROM matches WHERE id = ?').get(matchId) as MatchRow | undefined;
-  return row ? mapMatchRow(row) : null;
-}
-
-export function getCurrentLoopBalls(matchId: string, loopNum: number): Ball[] {
-  const rows = db
-    .prepare('SELECT * FROM balls WHERE match_id = ? AND loop_num = ? ORDER BY seq ASC')
-    .all(matchId, loopNum) as BallRow[];
-  return rows.map(mapBallRow);
+export async function getCurrentLoopBalls(matchId: string, loopNum: number): Promise<Ball[]> {
+  return ballsCol
+    .find({ matchId, loopNum }, { projection: { _id: 0 } })
+    .sort({ seq: 1 })
+    .toArray();
 }
 
 export function formatOvers(legalBalls: number): string {
@@ -173,10 +79,10 @@ export interface MatchAnalytics {
   totalBalls: number;
 }
 
-export function computeMatchAnalytics(match: Match): MatchAnalytics {
-  const balls = getCurrentLoopBalls(match.id, match.loopNum);
+export async function computeMatchAnalytics(match: Match): Promise<MatchAnalytics> {
+  const balls = await getCurrentLoopBalls(match.id, match.loopNum);
 
-  const inn1Team = match.teamA; // Team A always bats first in demo
+  const inn1Team = match.teamA;
   const inn2Team = match.teamB;
 
   const innings1 = computeInningsScore(balls, 1, inn1Team);
@@ -189,7 +95,6 @@ export function computeMatchAnalytics(match: Match): MatchAnalytics {
   const startedOver = currentInnBalls.length > 0 ? Math.max(...currentInnBalls.map((b) => b.over)) : 0;
   const currentOver = startedOver > 0 ? startedOver : 1;
 
-  // Batter & Bowler stats across both innings
   const batterMap = new Map<string, BatterStat>();
   const bowlerMap = new Map<string, BowlerStat>();
   const overMap = new Map<string, { innings: 1 | 2; over: number; runs: number; wickets: number; balls: string[] }>();
@@ -223,7 +128,6 @@ export function computeMatchAnalytics(match: Match): MatchAnalytics {
     if (b.runsBatter === 6) bat.sixes += 1;
     bat.strikeRate = bat.balls > 0 ? Number(((bat.runs * 100) / bat.balls).toFixed(1)) : 0;
 
-    // Ensure non-striker is tracked too
     const nsKey = `${b.innings}:${b.nonStriker}`;
     if (!batterMap.has(nsKey)) {
       batterMap.set(nsKey, {

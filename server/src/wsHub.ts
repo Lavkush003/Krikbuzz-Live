@@ -1,14 +1,16 @@
 import { Server as HttpServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { URL } from 'node:url';
-import { db } from './db.js';
-import { mapBallRow, getMatchById, computeMatchAnalytics } from './scoreboard.js';
+import { ballsCol } from './db.js';
+import { getMatchById, computeMatchAnalytics } from './scoreboard.js';
 import { Ball, ChatMessage, PredictionBucket, Scoreboard } from './types.js';
 
 interface ClientEntry {
   ws: WebSocket;
   matchId: string;
   lastSentSeq: number;
+  replaying: boolean;
+  liveQueue: Array<{ ball: Ball; scoreboard: Scoreboard }>;
 }
 
 class WsHub {
@@ -26,53 +28,37 @@ class WsHub {
       }
 
       this.wss?.handleUpgrade(request, socket, head, (ws) => {
-        this.handleConnection(ws, reqUrl);
+        void this.handleConnection(ws, reqUrl);
       });
     });
   }
 
-  private handleConnection(ws: WebSocket, reqUrl: URL): void {
+  private async handleConnection(ws: WebSocket, reqUrl: URL): Promise<void> {
     const matchId = reqUrl.searchParams.get('matchId') || 'demo';
     const sinceRaw = reqUrl.searchParams.get('since');
-    const since = sinceRaw !== null && !Number.isNaN(Number(sinceRaw)) ? Math.max(0, Math.floor(Number(sinceRaw))) : 0;
+    const since =
+      sinceRaw !== null && !Number.isNaN(Number(sinceRaw))
+        ? Math.max(0, Math.floor(Number(sinceRaw)))
+        : 0;
 
-    const match = getMatchById(matchId);
+    const match = await getMatchById(matchId);
     if (!match) {
       ws.send(JSON.stringify({ type: 'error', error: 'Match not found' }));
       ws.close(1008, 'Match not found');
       return;
     }
 
-    const entry: ClientEntry = { ws, matchId, lastSentSeq: since };
+    const entry: ClientEntry = {
+      ws,
+      matchId,
+      lastSentSeq: since,
+      replaying: true,
+      liveQueue: [],
+    };
     if (!this.rooms.has(matchId)) {
       this.rooms.set(matchId, new Set());
     }
     this.rooms.get(matchId)!.add(entry);
-
-    // Send initial scoreboard snapshot
-    const analytics = computeMatchAnalytics(match);
-    this.safeSend(ws, {
-      type: 'snapshot',
-      match,
-      scoreboard: analytics.scoreboard,
-    });
-
-    // Synchronously replay every missed ball with seq > since in ascending order before any live ball
-    const missedRows = db
-      .prepare('SELECT * FROM balls WHERE match_id = ? AND seq > ? ORDER BY seq ASC')
-      .all(matchId, since) as Parameters<typeof mapBallRow>[0][];
-
-    for (const row of missedRows) {
-      const ball = mapBallRow(row);
-      if (ball.seq > entry.lastSentSeq) {
-        this.safeSend(ws, {
-          type: 'ball',
-          seq: ball.seq,
-          ball,
-        });
-        entry.lastSentSeq = ball.seq;
-      }
-    }
 
     ws.on('close', () => {
       this.rooms.get(matchId)?.delete(entry);
@@ -81,13 +67,60 @@ class WsHub {
     ws.on('error', () => {
       this.rooms.get(matchId)?.delete(entry);
     });
+
+    try {
+      const analytics = await computeMatchAnalytics(match);
+      this.safeSend(ws, {
+        type: 'snapshot',
+        match,
+        scoreboard: analytics.scoreboard,
+      });
+
+      const missedBalls = await ballsCol
+        .find({ matchId, seq: { $gt: since } }, { projection: { _id: 0 } })
+        .sort({ seq: 1 })
+        .toArray();
+
+      for (const ball of missedBalls) {
+        if (ws.readyState !== WebSocket.OPEN) break;
+        if (ball.seq > entry.lastSentSeq) {
+          this.safeSend(ws, {
+            type: 'ball',
+            seq: ball.seq,
+            ball,
+          });
+          entry.lastSentSeq = ball.seq;
+        }
+      }
+
+      // Flush any live balls that arrived while MongoDB replay was in flight
+      for (const queued of entry.liveQueue) {
+        if (ws.readyState !== WebSocket.OPEN) break;
+        if (queued.ball.seq > entry.lastSentSeq) {
+          this.safeSend(ws, {
+            type: 'ball',
+            seq: queued.ball.seq,
+            ball: queued.ball,
+            scoreboard: queued.scoreboard,
+          });
+          entry.lastSentSeq = queued.ball.seq;
+        }
+      }
+      entry.liveQueue = [];
+      entry.replaying = false;
+    } catch {
+      entry.replaying = false;
+    }
   }
 
   broadcastBall(matchId: string, ball: Ball, scoreboard: Scoreboard): void {
     const room = this.rooms.get(matchId);
     if (!room) return;
     for (const entry of room) {
-      if (entry.ws.readyState === WebSocket.OPEN && ball.seq > entry.lastSentSeq) {
+      if (entry.ws.readyState !== WebSocket.OPEN) continue;
+      if (entry.replaying) {
+        entry.liveQueue.push({ ball, scoreboard });
+      } else if (ball.seq > entry.lastSentSeq) {
         this.safeSend(entry.ws, {
           type: 'ball',
           seq: ball.seq,

@@ -3,7 +3,7 @@
 A mobile-first, real-time cricket match centre featuring sub-second WebSocket ball-by-ball updates, ordered reconnect replay, over-by-over fan predictions with live leaderboard, rate-limited & AI-moderated fan chat, non-blocking AI commentary, and grounded "Ask the Match" Q&A.
 
 ## Tech Stack
-- **Backend**: Node.js, Express, `ws` (native WebSockets), SQLite (`better-sqlite3` in WAL mode), TypeScript
+- **Backend**: Node.js, Express, `ws` (native WebSockets), MongoDB (`mongodb` driver), TypeScript
 - **Frontend**: React 18, Vite, Tailwind CSS v4, Lucide icons
 - **AI**: Gemini / Groq / OpenRouter (via env keys) with deterministic grounded fallback
 

@@ -1,13 +1,12 @@
 import { Response } from 'express';
 import crypto from 'node:crypto';
-import { db } from './db.js';
+import { chatCol } from './db.js';
 import { AuthenticatedRequest } from './auth.js';
 import { getMatchById } from './scoreboard.js';
 import { moderateChatMessage } from './ai.js';
 import { wsHub } from './wsHub.js';
-import { ChatMessage, UserRole } from './types.js';
+import { ChatMessage } from './types.js';
 
-// Sliding-window rate limiter: max 5 messages per 10 seconds per user
 const RATE_LIMIT_MAX = 5;
 const RATE_LIMIT_WINDOW_MS = 10_000;
 const userTimestamps = new Map<string, number[]>();
@@ -32,39 +31,18 @@ export function checkChatRateLimit(
   return { allowed: true, retryAfterMs: 0 };
 }
 
-export function handleGetChat(matchId: string, limit = 50): ChatMessage[] {
-  const rows = db
-    .prepare(
-      `SELECT id, match_id, user_id, user_name, user_role, text, created_at
-       FROM chat_messages
-       WHERE match_id = ?
-       ORDER BY created_at DESC
-       LIMIT ?`
-    )
-    .all(matchId, limit) as Array<{
-      id: string;
-      match_id: string;
-      user_id: string;
-      user_name: string;
-      user_role: UserRole;
-      text: string;
-      created_at: number;
-    }>;
-
-  return rows.reverse().map((r) => ({
-    id: r.id,
-    matchId: r.match_id,
-    userId: r.user_id,
-    userName: r.user_name,
-    userRole: r.user_role,
-    text: r.text,
-    createdAt: r.created_at,
-  }));
+export async function handleGetChat(matchId: string, limit = 50): Promise<ChatMessage[]> {
+  const rows = await chatCol
+    .find({ matchId }, { projection: { _id: 0 } })
+    .sort({ createdAt: -1 })
+    .limit(limit)
+    .toArray();
+  return rows.reverse();
 }
 
 export async function handlePostChat(req: AuthenticatedRequest, res: Response): Promise<void> {
   const matchId = String(req.params.id);
-  const match = getMatchById(matchId);
+  const match = await getMatchById(matchId);
   if (!match) {
     res.status(404).json({ error: 'Match not found' });
     return;
@@ -84,7 +62,6 @@ export async function handlePostChat(req: AuthenticatedRequest, res: Response): 
 
   const user = req.user!;
 
-  // M5: Rate limit 5 messages per 10 seconds (check before moderation, record only if allowed)
   const rl = checkChatRateLimit(user.userId, Date.now(), false);
   if (!rl.allowed) {
     res.setHeader('Retry-After', String(Math.ceil(rl.retryAfterMs / 1000)));
@@ -95,7 +72,6 @@ export async function handlePostChat(req: AuthenticatedRequest, res: Response): 
     return;
   }
 
-  // M5: AI moderation (blocks abuse with HTTP 422)
   const mod = await moderateChatMessage(trimmed);
   if (!mod.allowed) {
     res.status(422).json({
@@ -116,18 +92,7 @@ export async function handlePostChat(req: AuthenticatedRequest, res: Response): 
     createdAt: Date.now(),
   };
 
-  db.prepare(
-    `INSERT INTO chat_messages (id, match_id, user_id, user_name, user_role, text, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    message.id,
-    message.matchId,
-    message.userId,
-    message.userName,
-    message.userRole,
-    message.text,
-    message.createdAt
-  );
+  await chatCol.insertOne(message);
 
   wsHub.broadcastChat(matchId, message);
   res.status(201).json({ message });

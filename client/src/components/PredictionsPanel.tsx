@@ -35,7 +35,7 @@ export const PredictionsPanel: React.FC<Props> = ({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   if (!match || !scoreboard) {
-    return <div className="text-sm text-slate-400 p-4 text-center">Loading predictions...</div>;
+    return <div className="text-sm text-[#5E6C77] p-4 text-center">Loading predictions...</div>;
   }
 
   const nextOver = Math.min(match.maxOvers, scoreboard.startedOver + 1);
@@ -72,44 +72,44 @@ export const PredictionsPanel: React.FC<Props> = ({
   return (
     <div className="space-y-4">
       {/* Predict Next Over */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
+      <section className="rounded-lg border border-[#E2E8F0] bg-white p-4 shadow-sm">
         <div className="flex items-center justify-between gap-2 mb-2">
-          <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-            <Target className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+          <h3 className="text-sm font-bold text-[#1E252B] flex items-center gap-2">
+            <Target className="w-4 h-4 text-[#009270]" aria-hidden="true" />
             Predict Next Over
           </h3>
-          <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+          <span className="text-xs font-mono font-semibold px-2.5 py-0.5 rounded bg-[#ECEFF2] text-[#1E252B]">
             Inn {targetInnings} · Over {nextOver}
           </span>
         </div>
 
-        <p className="text-xs text-slate-400 mb-3">
+        <p className="text-xs text-[#5E6C77] mb-3">
           10 pts for exact bucket, 3 pts for adjacent bucket. Locks as soon as Over {nextOver} begins.
         </p>
 
         {error && (
-          <div role="alert" className="mb-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+          <div role="alert" className="mb-3 rounded-lg border border-[#D32F2F]/30 bg-red-50 px-3 py-2 text-xs text-[#D32F2F] font-medium">
             {error}
           </div>
         )}
         {successMsg && (
-          <div role="status" className="mb-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+          <div role="status" className="mb-3 rounded-lg border border-[#009270]/30 bg-emerald-50 px-3 py-2 text-xs text-[#007A5E] font-medium">
             {successMsg}
           </div>
         )}
 
         {allOversStarted ? (
-          <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-400">
-            <Lock className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
+          <div className="flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-[#F4F6F8] p-3 text-xs text-[#5E6C77]">
+            <Lock className="w-4 h-4 text-[#5E6C77] shrink-0" aria-hidden="true" />
             All overs in this innings have started. Wait for the next innings or match loop!
           </div>
         ) : existingForNext ? (
-          <div className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs">
-            <span className="flex items-center gap-2 text-emerald-200 font-medium">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+          <div className="flex items-center justify-between rounded-lg border border-[#009270]/30 bg-emerald-50/60 p-3 text-xs">
+            <span className="flex items-center gap-2 text-[#007A5E] font-semibold">
+              <CheckCircle2 className="w-4 h-4 text-[#009270]" aria-hidden="true" />
               Your pick for Over {nextOver}: <strong className="font-mono">{existingForNext.bucket}</strong>
             </span>
-            <span className="text-slate-400">Awaiting over end</span>
+            <span className="text-[#5E6C77]">Awaiting over end</span>
           </div>
         ) : (
           <div className="grid grid-cols-3 gap-2">
@@ -119,30 +119,32 @@ export const PredictionsPanel: React.FC<Props> = ({
                 type="button"
                 disabled={submitting !== null}
                 onClick={() => handlePredict(b.value)}
-                className="rounded-xl border border-slate-700 bg-slate-950 hover:border-emerald-500/60 hover:bg-emerald-500/10 p-2.5 text-center transition disabled:opacity-50"
+                className="rounded-lg border border-[#E2E8F0] bg-[#F4F6F8] hover:border-[#009270] hover:bg-[#009270]/10 p-2.5 text-center transition disabled:opacity-50"
               >
-                <div className="text-sm font-bold text-white">{b.label}</div>
-                <div className="text-[11px] text-slate-400">{b.desc}</div>
+                <div className="text-sm font-bold text-[#1E252B]">{b.label}</div>
+                <div className="text-[11px] text-[#5E6C77]">{b.desc}</div>
               </button>
             ))}
           </div>
         )}
 
         {myPredictions.length > 0 && (
-          <div className="mt-3 pt-3 border-t border-slate-800/80">
-            <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-2">Your Picks</div>
+          <div className="mt-3 pt-3 border-t border-[#E2E8F0]">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#5E6C77] mb-2">
+              Your Picks
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {myPredictions.slice(-6).map((p) => (
                 <span
                   key={p.id}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-mono border ${
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono border ${
                     p.pointsAwarded === 10
-                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                      ? 'border-[#009270]/40 bg-emerald-50 text-[#007A5E] font-semibold'
                       : p.pointsAwarded === 3
-                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                        ? 'border-[#1976D2]/40 bg-blue-50 text-[#1976D2] font-semibold'
                         : p.pointsAwarded === 0
-                          ? 'border-slate-700 bg-slate-900 text-slate-400'
-                          : 'border-sky-500/30 bg-sky-500/10 text-sky-300'
+                          ? 'border-[#E2E8F0] bg-[#F4F6F8] text-[#5E6C77]'
+                          : 'border-[#E2E8F0] bg-[#ECEFF2] text-[#1E252B]'
                   }`}
                 >
                   I{p.innings}.O{p.over}: {p.bucket}
@@ -155,49 +157,41 @@ export const PredictionsPanel: React.FC<Props> = ({
       </section>
 
       {/* Live Leaderboard */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-        <h3 className="text-sm font-semibold text-white flex items-center gap-2 mb-3">
-          <Trophy className="w-4 h-4 text-amber-400" aria-hidden="true" />
-          Live Leaderboard
-        </h3>
+      <section className="rounded-lg border border-[#E2E8F0] bg-white shadow-sm overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#E2E8F0] flex items-center gap-2">
+          <Trophy className="w-4 h-4 text-[#009270]" aria-hidden="true" />
+          <h3 className="text-sm font-bold text-[#1E252B]">Live Leaderboard</h3>
+        </div>
 
         {leaderboard.length === 0 ? (
-          <p className="text-xs text-slate-400 text-center py-4">
+          <p className="text-xs text-[#5E6C77] text-center py-5 px-4">
             No predictions scored yet. Make the first pick above!
           </p>
         ) : (
-          <div className="space-y-1.5">
-            {leaderboard.slice(0, 10).map((entry) => (
-              <div
-                key={entry.userId}
-                className={`flex items-center justify-between rounded-lg px-3 py-2 text-xs ${
-                  user?.id === entry.userId
-                    ? 'bg-emerald-500/10 border border-emerald-500/30'
-                    : 'bg-slate-950/60 border border-slate-800/70'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span
-                    className={`w-5 text-center font-mono font-bold ${
-                      entry.rank === 1
-                        ? 'text-amber-400'
-                        : entry.rank === 2
-                          ? 'text-slate-300'
-                          : entry.rank === 3
-                            ? 'text-amber-600'
-                            : 'text-slate-500'
-                    }`}
-                  >
-                    #{entry.rank}
-                  </span>
-                  <span className="font-medium text-slate-200 truncate">{entry.name}</span>
+          <div>
+            <div className="grid grid-cols-12 bg-[#ECEFF2] px-4 py-1.5 text-[11px] font-bold uppercase tracking-wider text-[#5E6C77]">
+              <div className="col-span-2">Rank</div>
+              <div className="col-span-5">Fan</div>
+              <div className="col-span-2 text-right">Exact</div>
+              <div className="col-span-3 text-right">Pts</div>
+            </div>
+            <div className="divide-y divide-[#E2E8F0]">
+              {leaderboard.slice(0, 10).map((entry) => (
+                <div
+                  key={entry.userId}
+                  className={`grid grid-cols-12 items-center px-4 py-2 text-xs ${
+                    user?.id === entry.userId ? 'bg-[#009270]/10 font-semibold' : 'bg-white'
+                  }`}
+                >
+                  <div className="col-span-2 font-mono font-bold text-[#1E252B]">#{entry.rank}</div>
+                  <div className="col-span-5 font-medium text-[#1E252B] truncate">{entry.name}</div>
+                  <div className="col-span-2 text-right font-mono text-[#5E6C77]">{entry.exactHits}</div>
+                  <div className="col-span-3 text-right font-mono font-bold text-[#009270]">
+                    {entry.points}
+                  </div>
                 </div>
-                <div className="flex items-center gap-3 shrink-0 font-mono">
-                  <span className="text-slate-500 text-[11px]">{entry.exactHits} exact</span>
-                  <span className="font-bold text-emerald-300">{entry.points} pts</span>
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
       </section>

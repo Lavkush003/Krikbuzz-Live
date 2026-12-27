@@ -2,10 +2,12 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
-import { db } from './db.js';
+import { usersCol } from './db.js';
 import { User, UserRole } from './types.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'krikbuzz-live-dev-secret-change-in-prod';
+function getJwtSecret(): string {
+  return process.env.JWT_SECRET || 'krikbuzz-live-dev-secret-change-in-prod';
+}
 
 export interface AuthPayload {
   userId: string;
@@ -18,15 +20,6 @@ export interface AuthenticatedRequest extends Request {
   user?: AuthPayload;
 }
 
-interface UserRow {
-  id: string;
-  email: string;
-  password_hash: string;
-  name: string;
-  role: UserRole;
-  created_at: number;
-}
-
 export function signToken(user: User): string {
   const payload: AuthPayload = {
     userId: user.id,
@@ -34,18 +27,22 @@ export function signToken(user: User): string {
     name: user.name,
     role: user.role,
   };
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' });
+  return jwt.sign(payload, getJwtSecret(), { expiresIn: '7d' });
 }
 
 export function verifyToken(token: string): AuthPayload | null {
   try {
-    return jwt.verify(token, JWT_SECRET) as AuthPayload;
+    return jwt.verify(token, getJwtSecret()) as AuthPayload;
   } catch {
     return null;
   }
 }
 
-export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+export async function requireAuth(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) {
     res.status(401).json({ error: 'Authentication required' });
@@ -57,10 +54,11 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
     res.status(401).json({ error: 'Invalid or expired token' });
     return;
   }
-  // Verify user still exists and use authoritative role from DB
-  const row = db
-    .prepare('SELECT id, email, name, role FROM users WHERE id = ?')
-    .get(payload.userId) as Pick<UserRow, 'id' | 'email' | 'name' | 'role'> | undefined;
+
+  const row = await usersCol.findOne(
+    { id: payload.userId },
+    { projection: { _id: 0, id: 1, email: 1, name: 1, role: 1 } }
+  );
   if (!row) {
     res.status(401).json({ error: 'User not found' });
     return;
@@ -86,7 +84,7 @@ export function requireAdmin(req: AuthenticatedRequest, res: Response, next: Nex
   next();
 }
 
-export function handleSignup(req: Request, res: Response): void {
+export async function handleSignup(req: Request, res: Response): Promise<void> {
   const { email, password, name } = req.body ?? {};
   if (typeof email !== 'string' || !email.trim() || !email.includes('@')) {
     res.status(400).json({ error: 'Valid email is required' });
@@ -102,7 +100,7 @@ export function handleSignup(req: Request, res: Response): void {
   }
 
   const normalizedEmail = email.trim().toLowerCase();
-  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail);
+  const existing = await usersCol.findOne({ email: normalizedEmail }, { projection: { _id: 1 } });
   if (existing) {
     res.status(409).json({ error: 'Email already registered' });
     return;
@@ -116,16 +114,14 @@ export function handleSignup(req: Request, res: Response): void {
     createdAt: Date.now(),
   };
 
-  const hash = bcrypt.hashSync(password, 10);
-  db.prepare(
-    'INSERT INTO users (id, email, password_hash, name, role, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(user.id, user.email, hash, user.name, user.role, user.createdAt);
+  const passwordHash = bcrypt.hashSync(password, 10);
+  await usersCol.insertOne({ ...user, passwordHash });
 
   const token = signToken(user);
   res.status(201).json({ token, user });
 }
 
-export function handleLogin(req: Request, res: Response): void {
+export async function handleLogin(req: Request, res: Response): Promise<void> {
   const { email, password } = req.body ?? {};
   if (typeof email !== 'string' || typeof password !== 'string') {
     res.status(400).json({ error: 'Email and password are required' });
@@ -133,11 +129,9 @@ export function handleLogin(req: Request, res: Response): void {
   }
 
   const normalizedEmail = email.trim().toLowerCase();
-  const row = db
-    .prepare('SELECT id, email, password_hash, name, role, created_at FROM users WHERE email = ?')
-    .get(normalizedEmail) as UserRow | undefined;
+  const row = await usersCol.findOne({ email: normalizedEmail });
 
-  if (!row || !bcrypt.compareSync(password, row.password_hash)) {
+  if (!row || !bcrypt.compareSync(password, row.passwordHash)) {
     res.status(401).json({ error: 'Invalid email or password' });
     return;
   }
@@ -147,7 +141,7 @@ export function handleLogin(req: Request, res: Response): void {
     email: row.email,
     name: row.name,
     role: row.role,
-    createdAt: row.created_at,
+    createdAt: row.createdAt,
   };
 
   const token = signToken(user);

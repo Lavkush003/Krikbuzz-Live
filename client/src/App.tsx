@@ -229,20 +229,20 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-      {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
+    <div className="min-h-screen bg-[#F4F6F8] text-[#1E252B] flex flex-col">
+      {/* Top Navigation / Header Bar (#009270) */}
+      <header className="sticky top-0 z-30 bg-[#009270] text-white shadow-sm">
         <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-slate-950 font-black text-sm shadow-lg shadow-emerald-500/20">
+            <div className="h-8 w-8 rounded-lg bg-white text-[#009270] flex items-center justify-center font-black text-sm shadow-xs">
               KB
             </div>
             <div>
               <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-white leading-none">
-                Krikbuzz <span className="text-emerald-400">Live</span>
+                Krikbuzz Live
               </h1>
-              <p className="text-[11px] text-slate-400 hidden sm:block">
-                {match?.title || 'Real-Time Cricket Match Centre'}
+              <p className="text-[11px] text-white/85 hidden sm:block">
+                Real-Time Cricket Match Centre
               </p>
             </div>
           </div>
@@ -253,7 +253,7 @@ export default function App() {
                 type="button"
                 disabled={simulating}
                 onClick={handleAdminSimulate}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 px-3 py-1.5 text-xs font-semibold text-amber-300 transition disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#007A5E] hover:bg-[#00664e] border border-white/20 px-3 py-1.5 text-xs font-semibold text-white transition disabled:opacity-50"
               >
                 <Zap className="w-3.5 h-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Bowl Ball</span>
@@ -262,9 +262,9 @@ export default function App() {
 
             {user ? (
               <div className="flex items-center gap-2">
-                <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-slate-300 bg-slate-900 border border-slate-800 px-2.5 py-1.5 rounded-xl">
+                <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-white bg-[#007A5E] px-2.5 py-1.5 rounded-lg">
                   {user.role === 'admin' && (
-                    <ShieldCheck className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                    <ShieldCheck className="w-3.5 h-3.5 text-white" aria-hidden="true" />
                   )}
                   {user.name}
                 </span>
@@ -272,7 +272,7 @@ export default function App() {
                   type="button"
                   onClick={handleLogout}
                   aria-label="Log out"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 transition"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#007A5E] hover:bg-[#00664e] px-3 py-1.5 text-xs font-semibold text-white transition"
                 >
                   <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                   <span className="hidden sm:inline">Log out</span>
@@ -282,12 +282,24 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-white hover:bg-[#F4F6F8] px-3.5 py-1.5 text-xs font-bold text-[#009270] transition"
               >
                 <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
                 Log in
               </button>
             )}
+          </div>
+        </div>
+
+        {/* Secondary Sub-header / Match Strip (#007A5E) */}
+        <div className="bg-[#007A5E] text-white/95 border-t border-white/10">
+          <div className="max-w-6xl mx-auto px-4 py-1.5 flex items-center justify-between text-xs">
+            <span className="font-semibold truncate">
+              {match?.title || 'India vs Australia · Live T10 Clash'}
+            </span>
+            <span className="hidden sm:inline text-white/80">
+              {match?.venue || 'Wankhede Stadium, Mumbai'}
+            </span>
           </div>
         </div>
       </header>
@@ -297,16 +309,16 @@ export default function App() {
         {error && (
           <div
             role="alert"
-            className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs sm:text-sm text-rose-200 flex items-center justify-between gap-3"
+            className="rounded-lg border border-[#D32F2F]/30 bg-red-50 px-4 py-3 text-xs sm:text-sm text-[#D32F2F] font-medium flex items-center justify-between gap-3"
           >
             <span className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" aria-hidden="true" />
+              <AlertCircle className="w-4 h-4 text-[#D32F2F] shrink-0" aria-hidden="true" />
               {error}
             </span>
             <button
               type="button"
               onClick={loadInitialData}
-              className="text-xs font-semibold underline hover:text-white"
+              className="text-xs font-bold underline hover:opacity-80"
             >
               Retry
             </button>
@@ -322,35 +334,35 @@ export default function App() {
 
         {/* Desktop 2-col layout; Mobile tabbed layout */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* Left column: Ball-by-Ball Feed (always visible on desktop, tab 'feed' on mobile) */}
+          {/* Left column: Ball-by-Ball Feed */}
           <div className={`lg:col-span-7 space-y-3 ${activeTab === 'feed' ? 'block' : 'hidden lg:block'}`}>
             <div className="flex items-center justify-between px-1">
-              <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-                <Radio className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+              <h2 className="text-sm font-bold text-[#1E252B] flex items-center gap-2">
+                <Radio className="w-4 h-4 text-[#009270]" aria-hidden="true" />
                 Ball-by-Ball Commentary
               </h2>
-              <span className="text-xs text-slate-500 font-mono">{balls.length} balls</span>
+              <span className="text-xs text-[#5E6C77] font-mono">{balls.length} balls</span>
             </div>
             <BallFeed balls={balls} loading={loading} />
           </div>
 
           {/* Right column: Predict / Chat / Ask AI */}
-          <div className="lg:col-span-5 space-y-3 lg:sticky lg:top-18">
+          <div className="lg:col-span-5 space-y-3 lg:sticky lg:top-24">
             {/* Desktop Tab Switcher */}
             <div
               role="tablist"
               aria-label="Match interactive panels"
-              className="hidden lg:grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800"
+              className="hidden lg:grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#ECEFF2] border border-[#E2E8F0]"
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'predict' || activeTab === 'feed'}
                 onClick={() => setActiveTab('predict')}
-                className={`py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+                className={`py-2 rounded text-xs font-bold flex items-center justify-center gap-1.5 transition ${
                   activeTab === 'predict' || activeTab === 'feed'
-                    ? 'bg-emerald-500 text-slate-950'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-[#007A5E] text-white shadow-2xs'
+                    : 'text-[#5E6C77] hover:text-[#1E252B]'
                 }`}
               >
                 <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
@@ -361,10 +373,10 @@ export default function App() {
                 role="tab"
                 aria-selected={activeTab === 'chat'}
                 onClick={() => setActiveTab('chat')}
-                className={`py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+                className={`py-2 rounded text-xs font-bold flex items-center justify-center gap-1.5 transition ${
                   activeTab === 'chat'
-                    ? 'bg-emerald-500 text-slate-950'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-[#007A5E] text-white shadow-2xs'
+                    : 'text-[#5E6C77] hover:text-[#1E252B]'
                 }`}
               >
                 <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
@@ -375,10 +387,10 @@ export default function App() {
                 role="tab"
                 aria-selected={activeTab === 'ask'}
                 onClick={() => setActiveTab('ask')}
-                className={`py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+                className={`py-2 rounded text-xs font-bold flex items-center justify-center gap-1.5 transition ${
                   activeTab === 'ask'
-                    ? 'bg-emerald-500 text-slate-950'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-[#007A5E] text-white shadow-2xs'
+                    : 'text-[#5E6C77] hover:text-[#1E252B]'
                 }`}
               >
                 <Bot className="w-3.5 h-3.5" aria-hidden="true" />
@@ -433,7 +445,7 @@ export default function App() {
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile match navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-800 bg-slate-950/95 backdrop-blur-md"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[#E2E8F0] bg-white shadow-lg"
       >
         <div role="tablist" className="grid grid-cols-4 h-14">
           {[
@@ -448,8 +460,8 @@ export default function App() {
               role="tab"
               aria-selected={activeTab === key}
               onClick={() => setActiveTab(key)}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition ${
-                activeTab === key ? 'text-emerald-400' : 'text-slate-400 hover:text-slate-200'
+              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition ${
+                activeTab === key ? 'text-[#009270]' : 'text-[#5E6C77] hover:text-[#1E252B]'
               }`}
             >
               <Icon className="w-4 h-4" aria-hidden="true" />

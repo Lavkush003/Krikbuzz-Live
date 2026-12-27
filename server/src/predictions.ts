@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import crypto from 'node:crypto';
-import { db } from './db.js';
+import { ballsCol, predictionsCol, usersCol } from './db.js';
 import { AuthenticatedRequest } from './auth.js';
 import { computeMatchAnalytics, getMatchById } from './scoreboard.js';
 import { PredictionBucket } from './types.js';
@@ -23,12 +23,12 @@ export function calculatePoints(predicted: PredictionBucket, actual: PredictionB
   return 0;
 }
 
-export function handleCreatePrediction(req: AuthenticatedRequest, res: Response): void {
+export async function handleCreatePrediction(req: AuthenticatedRequest, res: Response): Promise<void> {
   const matchId = String(req.params.id);
   const userId = req.user!.userId;
   const { innings, over, bucket } = req.body ?? {};
 
-  const match = getMatchById(matchId);
+  const match = await getMatchById(matchId);
   if (!match) {
     res.status(404).json({ error: 'Match not found' });
     return;
@@ -60,7 +60,7 @@ export function handleCreatePrediction(req: AuthenticatedRequest, res: Response)
     return;
   }
 
-  const analytics = computeMatchAnalytics(match);
+  const analytics = await computeMatchAnalytics(match);
   if (innNum === match.currentInnings && overNum <= analytics.scoreboard.startedOver) {
     res.status(409).json({
       error: `Over ${overNum} has already started; predictions for this over are locked`,
@@ -68,147 +68,118 @@ export function handleCreatePrediction(req: AuthenticatedRequest, res: Response)
     return;
   }
 
-  const existing = db
-    .prepare(
-      'SELECT id FROM predictions WHERE match_id = ? AND loop_num = ? AND user_id = ? AND innings = ? AND over_num = ?'
-    )
-    .get(matchId, match.loopNum, userId, innNum, overNum);
+  const existing = await predictionsCol.findOne(
+    { matchId, loopNum: match.loopNum, userId, innings: innNum as 1 | 2, over: overNum },
+    { projection: { _id: 1 } }
+  );
 
   if (existing) {
     res.status(409).json({ error: 'You already submitted a prediction for this over' });
     return;
   }
 
-  const id = crypto.randomUUID();
-  const createdAt = Date.now();
-  db.prepare(
-    `INSERT INTO predictions (id, match_id, loop_num, user_id, innings, over_num, bucket, points_awarded, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`
-  ).run(id, matchId, match.loopNum, userId, innNum, overNum, bucket, createdAt);
+  const prediction = {
+    id: crypto.randomUUID(),
+    matchId,
+    loopNum: match.loopNum,
+    userId,
+    innings: innNum as 1 | 2,
+    over: overNum,
+    bucket: bucket as PredictionBucket,
+    pointsAwarded: null,
+    createdAt: Date.now(),
+  };
 
-  res.status(201).json({
-    prediction: {
-      id,
-      matchId,
-      loopNum: match.loopNum,
-      userId,
-      innings: innNum,
-      over: overNum,
-      bucket,
-      pointsAwarded: null,
-      createdAt,
-    },
-  });
+  await predictionsCol.insertOne(prediction);
+  res.status(201).json({ prediction });
 }
 
-export function handleGetMyPredictions(req: AuthenticatedRequest, res: Response): void {
+export async function handleGetMyPredictions(req: AuthenticatedRequest, res: Response): Promise<void> {
   const matchId = String(req.params.id);
   const userId = req.user!.userId;
-  const match = getMatchById(matchId);
+  const match = await getMatchById(matchId);
   if (!match) {
     res.status(404).json({ error: 'Match not found' });
     return;
   }
 
-  const rows = db
-    .prepare(
-      `SELECT id, match_id, loop_num, user_id, innings, over_num, bucket, points_awarded, created_at
-       FROM predictions
-       WHERE match_id = ? AND loop_num = ? AND user_id = ?
-       ORDER BY innings ASC, over_num ASC`
-    )
-    .all(matchId, match.loopNum, userId) as Array<{
-      id: string;
-      match_id: string;
-      loop_num: number;
-      user_id: string;
-      innings: 1 | 2;
-      over_num: number;
-      bucket: PredictionBucket;
-      points_awarded: number | null;
-      created_at: number;
-    }>;
+  const predictions = await predictionsCol
+    .find({ matchId, loopNum: match.loopNum, userId }, { projection: { _id: 0 } })
+    .sort({ innings: 1, over: 1 })
+    .toArray();
 
-  res.json({
-    predictions: rows.map((r) => ({
-      id: r.id,
-      matchId: r.match_id,
-      loopNum: r.loop_num,
-      userId: r.user_id,
-      innings: r.innings,
-      over: r.over_num,
-      bucket: r.bucket,
-      pointsAwarded: r.points_awarded,
-      createdAt: r.created_at,
-    })),
-  });
+  res.json({ predictions });
 }
 
-export function scoreCompletedOver(
+export async function scoreCompletedOver(
   matchId: string,
   loopNum: number,
   innings: 1 | 2,
   overNum: number
-): void {
-  const row = db
-    .prepare(
-      'SELECT COALESCE(SUM(runs_total), 0) AS total_runs FROM balls WHERE match_id = ? AND loop_num = ? AND innings = ? AND over_num = ?'
-    )
-    .get(matchId, loopNum, innings, overNum) as { total_runs: number };
+): Promise<void> {
+  const overBalls = await ballsCol
+    .find({ matchId, loopNum, innings, over: overNum }, { projection: { runsTotal: 1 } })
+    .toArray();
 
-  const actualBucket = getBucketForRuns(row.total_runs);
+  const totalRuns = overBalls.reduce((sum, b) => sum + b.runsTotal, 0);
+  const actualBucket = getBucketForRuns(totalRuns);
 
-  const preds = db
-    .prepare(
-      'SELECT id, bucket FROM predictions WHERE match_id = ? AND loop_num = ? AND innings = ? AND over_num = ? AND points_awarded IS NULL'
-    )
-    .all(matchId, loopNum, innings, overNum) as Array<{ id: string; bucket: PredictionBucket }>;
+  const preds = await predictionsCol
+    .find({ matchId, loopNum, innings, over: overNum, pointsAwarded: null })
+    .toArray();
 
   if (preds.length > 0) {
-    const updateStmt = db.prepare('UPDATE predictions SET points_awarded = ? WHERE id = ?');
-    const tx = db.transaction(() => {
-      for (const p of preds) {
-        updateStmt.run(calculatePoints(p.bucket, actualBucket), p.id);
-      }
-    });
-    tx();
+    await Promise.all(
+      preds.map((p) =>
+        predictionsCol.updateOne(
+          { id: p.id },
+          { $set: { pointsAwarded: calculatePoints(p.bucket, actualBucket) } }
+        )
+      )
+    );
   }
 
-  wsHub.broadcastPredictionScored(matchId, innings, overNum, row.total_runs, actualBucket);
+  wsHub.broadcastPredictionScored(matchId, innings, overNum, totalRuns, actualBucket);
 }
 
-export function handleGetLeaderboard(matchId: string) {
-  const rows = db
-    .prepare(
-      `SELECT
-         u.id AS user_id,
-         u.name AS name,
-         COALESCE(SUM(COALESCE(p.points_awarded, 0)), 0) AS points,
-         COUNT(p.id) AS total_predictions,
-         SUM(CASE WHEN p.points_awarded = 10 THEN 1 ELSE 0 END) AS exact_hits,
-         SUM(CASE WHEN p.points_awarded = 3 THEN 1 ELSE 0 END) AS close_hits
-       FROM predictions p
-       JOIN users u ON u.id = p.user_id
-       WHERE p.match_id = ?
-       GROUP BY u.id, u.name
-       ORDER BY points DESC, exact_hits DESC, total_predictions ASC`
-    )
-    .all(matchId) as Array<{
-      user_id: string;
-      name: string;
+export async function handleGetLeaderboard(matchId: string) {
+  const agg = await predictionsCol
+    .aggregate<{
+      _id: string;
       points: number;
-      total_predictions: number;
-      exact_hits: number;
-      close_hits: number;
-    }>;
+      totalPredictions: number;
+      exactHits: number;
+      closeHits: number;
+    }>([
+      { $match: { matchId } },
+      {
+        $group: {
+          _id: '$userId',
+          points: { $sum: { $ifNull: ['$pointsAwarded', 0] } },
+          totalPredictions: { $sum: 1 },
+          exactHits: { $sum: { $cond: [{ $eq: ['$pointsAwarded', 10] }, 1, 0] } },
+          closeHits: { $sum: { $cond: [{ $eq: ['$pointsAwarded', 3] }, 1, 0] } },
+        },
+      },
+      { $sort: { points: -1, exactHits: -1, totalPredictions: 1 } },
+    ])
+    .toArray();
 
-  return rows.map((r, idx) => ({
+  if (agg.length === 0) return [];
+
+  const userIds = agg.map((a) => a._id);
+  const users = await usersCol
+    .find({ id: { $in: userIds } }, { projection: { _id: 0, id: 1, name: 1 } })
+    .toArray();
+  const nameMap = new Map(users.map((u) => [u.id, u.name]));
+
+  return agg.map((r, idx) => ({
     rank: idx + 1,
-    userId: r.user_id,
-    name: r.name,
+    userId: r._id,
+    name: nameMap.get(r._id) || 'Fan',
     points: r.points,
-    totalPredictions: r.total_predictions,
-    exactHits: r.exact_hits,
-    closeHits: r.close_hits,
+    totalPredictions: r.totalPredictions,
+    exactHits: r.exactHits,
+    closeHits: r.closeHits,
   }));
 }

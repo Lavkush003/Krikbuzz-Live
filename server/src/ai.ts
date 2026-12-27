@@ -1,11 +1,16 @@
 import { Ball, Match } from './types.js';
 import { MatchAnalytics } from './scoreboard.js';
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
-const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
-const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || '';
+function getKeys() {
+  return {
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY || '',
+    GROQ_API_KEY: process.env.GROQ_API_KEY || '',
+    OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY || '',
+  };
+}
 
 async function callLLM(systemPrompt: string, userPrompt: string, timeoutMs = 4000): Promise<string | null> {
+  const { GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY } = getKeys();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -170,6 +175,7 @@ export async function moderateChatMessage(text: string): Promise<{ allowed: bool
     }
   }
 
+  const { GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY } = getKeys();
   if (GEMINI_API_KEY || GROQ_API_KEY || OPENROUTER_API_KEY) {
     const verdict = await callLLM(
       'You are a strict chat moderator for a sports fan chat. Reply ONLY with "BLOCK" if the message contains profanity, hate speech, harassment, threats, slurs, or severe toxicity; otherwise reply ONLY with "ALLOW".',

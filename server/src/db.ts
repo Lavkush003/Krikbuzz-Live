@@ -1,162 +1,119 @@
-import Database from 'better-sqlite3';
+import { Collection, Db, MongoClient } from 'mongodb';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
+import { Ball, ChatMessage, Match, Prediction, User } from './types.js';
 
-const dataDir = path.resolve(process.cwd(), 'data');
-if (!fs.existsSync(dataDir)) {
-  fs.mkdirSync(dataDir, { recursive: true });
+export interface UserDoc extends User {
+  passwordHash: string;
 }
 
-const dbPath = process.env.DB_PATH || path.join(dataDir, 'krikbuzz.db');
-export const db = new Database(dbPath);
+export type MatchDoc = Match;
+export type BallDoc = Ball;
+export type PredictionDoc = Prediction;
+export type ChatDoc = ChatMessage;
 
-// Enable WAL mode for high concurrency and fast reads
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+let client: MongoClient | null = null;
+let database: Db | null = null;
 
-export function initDb(): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS users (
-      id TEXT PRIMARY KEY,
-      email TEXT UNIQUE NOT NULL,
-      password_hash TEXT NOT NULL,
-      name TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'fan' CHECK(role IN ('fan', 'admin')),
-      created_at INTEGER NOT NULL
-    );
+export let usersCol: Collection<UserDoc>;
+export let matchesCol: Collection<MatchDoc>;
+export let ballsCol: Collection<BallDoc>;
+export let predictionsCol: Collection<PredictionDoc>;
+export let chatCol: Collection<ChatDoc>;
 
-    CREATE TABLE IF NOT EXISTS matches (
-      id TEXT PRIMARY KEY,
-      title TEXT NOT NULL,
-      team_a TEXT NOT NULL,
-      team_b TEXT NOT NULL,
-      team_a_short TEXT NOT NULL,
-      team_b_short TEXT NOT NULL,
-      venue TEXT NOT NULL,
-      format TEXT NOT NULL DEFAULT 'T20',
-      max_overs INTEGER NOT NULL DEFAULT 10,
-      status TEXT NOT NULL DEFAULT 'live',
-      current_innings INTEGER NOT NULL DEFAULT 1,
-      batting_team TEXT NOT NULL,
-      bowling_team TEXT NOT NULL,
-      target INTEGER,
-      result_text TEXT,
-      loop_num INTEGER NOT NULL DEFAULT 1,
-      next_seq INTEGER NOT NULL DEFAULT 1,
-      updated_at INTEGER NOT NULL
-    );
+export async function initDb(): Promise<void> {
+  const uri = process.env.MONGO_URI || process.env.MONGODB_URI;
+  if (!uri) {
+    throw new Error('MONGO_URI environment variable is required');
+  }
 
-    CREATE TABLE IF NOT EXISTS balls (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      match_id TEXT NOT NULL,
-      loop_num INTEGER NOT NULL DEFAULT 1,
-      seq INTEGER NOT NULL,
-      innings INTEGER NOT NULL,
-      over_num INTEGER NOT NULL,
-      ball_in_over INTEGER NOT NULL,
-      ball_display TEXT NOT NULL,
-      batter TEXT NOT NULL,
-      non_striker TEXT NOT NULL,
-      bowler TEXT NOT NULL,
-      runs_batter INTEGER NOT NULL DEFAULT 0,
-      runs_extras INTEGER NOT NULL DEFAULT 0,
-      runs_total INTEGER NOT NULL DEFAULT 0,
-      extra_type TEXT,
-      is_legal INTEGER NOT NULL DEFAULT 1,
-      is_wicket INTEGER NOT NULL DEFAULT 0,
-      wicket_type TEXT,
-      dismissed_batter TEXT,
-      commentary TEXT,
-      created_at INTEGER NOT NULL,
-      UNIQUE(match_id, seq)
-    );
+  const dbName = process.env.MONGO_DB_NAME || 'krikbuzz_live';
+  client = new MongoClient(uri);
+  await client.connect();
+  database = client.db(dbName);
 
-    CREATE INDEX IF NOT EXISTS idx_balls_match_seq ON balls(match_id, seq);
-    CREATE INDEX IF NOT EXISTS idx_balls_match_loop ON balls(match_id, loop_num, innings, over_num);
+  usersCol = database.collection<UserDoc>('users');
+  matchesCol = database.collection<MatchDoc>('matches');
+  ballsCol = database.collection<BallDoc>('balls');
+  predictionsCol = database.collection<PredictionDoc>('predictions');
+  chatCol = database.collection<ChatDoc>('chat_messages');
 
-    CREATE TABLE IF NOT EXISTS predictions (
-      id TEXT PRIMARY KEY,
-      match_id TEXT NOT NULL,
-      loop_num INTEGER NOT NULL DEFAULT 1,
-      user_id TEXT NOT NULL,
-      innings INTEGER NOT NULL,
-      over_num INTEGER NOT NULL,
-      bucket TEXT NOT NULL CHECK(bucket IN ('0-5', '6-10', '11+')),
-      points_awarded INTEGER,
-      created_at INTEGER NOT NULL,
-      UNIQUE(match_id, loop_num, user_id, innings, over_num)
-    );
+  await Promise.all([
+    usersCol.createIndex({ email: 1 }, { unique: true }),
+    usersCol.createIndex({ id: 1 }, { unique: true }),
+    matchesCol.createIndex({ id: 1 }, { unique: true }),
+    ballsCol.createIndex({ matchId: 1, seq: 1 }, { unique: true }),
+    ballsCol.createIndex({ matchId: 1, loopNum: 1, innings: 1, over: 1 }),
+    predictionsCol.createIndex(
+      { matchId: 1, loopNum: 1, userId: 1, innings: 1, over: 1 },
+      { unique: true }
+    ),
+    predictionsCol.createIndex({ matchId: 1, userId: 1 }),
+    chatCol.createIndex({ matchId: 1, createdAt: 1 }),
+  ]);
 
-    CREATE INDEX IF NOT EXISTS idx_predictions_match_user ON predictions(match_id, user_id);
-
-    CREATE TABLE IF NOT EXISTS chat_messages (
-      id TEXT PRIMARY KEY,
-      match_id TEXT NOT NULL,
-      user_id TEXT NOT NULL,
-      user_name TEXT NOT NULL,
-      user_role TEXT NOT NULL,
-      text TEXT NOT NULL,
-      created_at INTEGER NOT NULL
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_chat_match_time ON chat_messages(match_id, created_at);
-  `);
-
-  seedInitialData();
+  await seedInitialData();
 }
 
-function seedInitialData(): void {
+export async function closeDb(): Promise<void> {
+  if (client) {
+    await client.close();
+    client = null;
+    database = null;
+  }
+}
+
+async function seedInitialData(): Promise<void> {
   const now = Date.now();
 
-  // Seed admin user if not exists
-  const adminEmail = process.env.ADMIN_EMAIL || 'admin@krikbuzz.live';
+  const adminEmail = (process.env.ADMIN_EMAIL || 'admin@krikbuzz.live').toLowerCase();
   const adminPass = process.env.ADMIN_PASSWORD || 'admin123';
-  const existingAdmin = db.prepare('SELECT id FROM users WHERE email = ?').get(adminEmail);
+  const existingAdmin = await usersCol.findOne({ email: adminEmail });
   if (!existingAdmin) {
-    db.prepare(
-      'INSERT INTO users (id, email, password_hash, name, role, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run(crypto.randomUUID(), adminEmail, bcrypt.hashSync(adminPass, 10), 'Match Referee (Admin)', 'admin', now);
+    await usersCol.insertOne({
+      id: crypto.randomUUID(),
+      email: adminEmail,
+      passwordHash: bcrypt.hashSync(adminPass, 10),
+      name: 'Match Referee (Admin)',
+      role: 'admin',
+      createdAt: now,
+    });
   }
 
-  // Seed a sample fan user for quick login
   const fanEmail = 'fan@krikbuzz.live';
-  const existingFan = db.prepare('SELECT id FROM users WHERE email = ?').get(fanEmail);
+  const existingFan = await usersCol.findOne({ email: fanEmail });
   if (!existingFan) {
-    db.prepare(
-      'INSERT INTO users (id, email, password_hash, name, role, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run(crypto.randomUUID(), fanEmail, bcrypt.hashSync('fan123', 10), 'Aarav (Fan)', 'fan', now);
+    await usersCol.insertOne({
+      id: crypto.randomUUID(),
+      email: fanEmail,
+      passwordHash: bcrypt.hashSync('fan123', 10),
+      name: 'Aarav (Fan)',
+      role: 'fan',
+      createdAt: now,
+    });
   }
 
-  // Seed always-live demo match
-  const existingDemo = db.prepare('SELECT id FROM matches WHERE id = ?').get('demo');
+  const existingDemo = await matchesCol.findOne({ id: 'demo' });
   if (!existingDemo) {
-    db.prepare(`
-      INSERT INTO matches (
-        id, title, team_a, team_b, team_a_short, team_b_short,
-        venue, format, max_overs, status, current_innings,
-        batting_team, bowling_team, target, result_text, loop_num, next_seq, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      'demo',
-      'India vs Australia · Live T10 Clash',
-      'India',
-      'Australia',
-      'IND',
-      'AUS',
-      'Wankhede Stadium, Mumbai',
-      'T10',
-      10,
-      'live',
-      1,
-      'India',
-      'Australia',
-      null,
-      null,
-      1,
-      1,
-      now
-    );
+    await matchesCol.insertOne({
+      id: 'demo',
+      title: 'India vs Australia · Live T10 Clash',
+      teamA: 'India',
+      teamB: 'Australia',
+      teamAShort: 'IND',
+      teamBShort: 'AUS',
+      venue: 'Wankhede Stadium, Mumbai',
+      format: 'T10',
+      maxOvers: 10,
+      status: 'live',
+      currentInnings: 1,
+      battingTeam: 'India',
+      bowlingTeam: 'Australia',
+      target: null,
+      resultText: null,
+      loopNum: 1,
+      nextSeq: 1,
+      updatedAt: now,
+    });
   }
 }
